@@ -238,9 +238,18 @@ Option 1: the lines of the file are transferred with their valuation type and qu
 
 Option 2: every material with stock of the type moved in 8P01 that is **not in the file** is transferred with its whole stock, batch created in 8Q01 when missing, **without valuation type**.
 
-- The file is still required: it lists the materials to leave out (any line, even a rejected one, excludes its material). An empty file is refused.
+- The file lists the materials to leave out (any line, even a rejected one, excludes its material). An empty file is refused. To run without a file, tick **No input file** (below).
 - Refused materials: split-valuated in 8Q01 (025: put it in the file and use option 1), not extended to 8Q01 (014), different batch management (026).
 - Full / Direct, the quantity check, "Force qty to source stock" and "Only file items in src plant" do not apply.
+
+#### No input file (P_NOFIL)
+
+Option 2 only (v1.39). No file is read and nothing is left out: every material with stock of the type moved in the source plant that matches the selection is transferred.
+
+- Fill at least one of **Material**, **Batch** or **Material type**. To move every material on purpose, enter `*` in Material.
+- The file fields are greyed out. A background job needs no file on the application server.
+- Works in Online, Background and as a background job. One run per stock type (1, 2, 3); project stock (type 4) never needs a file.
+- Typical use: moving stock back from 8Q01 to 8P01 (see section 4).
 
 #### Create batches with zero stock (P_ZBAT)
 
@@ -294,10 +303,11 @@ The filters also narrow the "stock missing from the file" step: run the final mi
 | Only file items in src plant | yes | ignored | ignored | yes | yes |
 | Only SAP variance >= 0 | yes | yes | yes | hides and blocks | hides |
 | Create batches with zero stock | yes | yes | ignored | yes | yes |
+| No input file | refused | yes | ignored | yes | yes |
 | Reprocess errors | yes | yes | yes | yes | yes |
 | Max. materials per run | yes | yes | yes | yes | yes |
 
-Refused combinations: Online with "Run as background job"; Online in a background job; "Run as background job" with a local file; "Delete all logs" with "Reprocess errors".
+Refused combinations: Online with "Run as background job"; Online in a background job; "Run as background job" with a local file (unless No input file); "Delete all logs" with "Reprocess errors"; "No input file" with option 1, or without Material, Batch or Material type.
 
 ### 3.9 Variants
 
@@ -326,6 +336,7 @@ A background job scheduled in SM36 needs a variant.
 | Migrate non-split materials | **Non split valuation materials**, same file, Simulation first |
 | Migrate blocked / QI stock | Stock type 2 or 3 with a file extracted for that type |
 | Migrate project stock | Stock type 4, no file |
+| Move stock back from 8Q01 to 8P01 (materials not split-valuated in 8P01) | Source plant **8Q01**, target plant **8P01**, **Non split valuation materials** + **No input file**, Material `*` (or a narrower selection), one run per stock type, Simulation first. ZPTP_SLOC_MAP must have entries for 8Q01 → 8P01 |
 | Large volume in slices | **Max. materials per run** = N, same RUN_ID for each run |
 | Fix the last errors | RUN_ID of the real run + **Reprocess errors**, or Online and Post the failed lines again |
 
@@ -428,7 +439,7 @@ A posted line keeps its success message ("Material document …"). Warnings foun
 | Message | Fix |
 | --- | --- |
 | Source / Target plant … does not exist (T001W) | Correct the plant. |
-| Source and target plant must be different | Enter 8P01 → 8Q01. |
+| Source and target plant must be different | Enter 8P01 → 8Q01 (or 8Q01 → 8P01 to move stock back). |
 | Posting date is required | Fill the posting date. |
 | No storage location mapping from plant … to plant … in table ZPTP_SLOC_MAP | Fill ZPTP_SLOC_MAP (SM30) for this plant pair. |
 | A field separator is required | Enter the separator (`;`). |
@@ -436,7 +447,9 @@ A posted line keeps its success message ("Material document …"). Warnings foun
 | Input file not found or not readable on the application server | Check the path and its case in AL11, and your access. |
 | Local input file not found | Check the path, or use F4. |
 | File name … does not match the stock type | Use the file extracted for this stock type, or choose the right stock type; tick "Deactivate file name check" only if you are sure. |
-| A background job needs the file on the application server | Copy the file with ZPTP_SPLIT_VAL_UPLD and choose Application server. |
+| A background job needs the file on the application server | Copy the file with ZPTP_SPLIT_VAL_UPLD and choose Application server (not needed with No input file). |
+| No input file applies to option 2 (Non split valuation materials) only | Choose option 2, or untick No input file. |
+| No input file: restrict the run by Material, Batch or Material type | Fill one of them; `*` in Material selects every material. |
 | Online mode runs in dialog | Untick "Run as background job", or choose Background. |
 | The maximum number of materials cannot be negative | Enter 0 (no limit) or a positive number. |
 | Delete all logs cannot be combined with Reprocess errors | Untick one of them. |

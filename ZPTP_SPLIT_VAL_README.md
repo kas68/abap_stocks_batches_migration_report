@@ -210,6 +210,27 @@ This repository holds the code only; version history is kept in git (the former
 - New ALV columns *Mat. type* (after Material) and *Price ctrl <source plant>* (after the split
   valuation column). The existing split-valuation column is now headed *Split val. <target plant>*.
 
+## What changed in v1.39 (No input file, stock back from 8Q01 to 8P01)
+- New checkbox `P_NOFIL` *No input file* in block B5, under option 2 (`USER-COMMAND nof`). Option 2 then
+  reads no file (`F_PREPARE_NONSPLIT` skips `F_READ_INPUT` and the "No usable line" stop) and excludes
+  nothing. Stock reading, checks 014 / 026 / 025, batch creation, ZPTP_SLOC_MAP and postings are unchanged.
+- `F_CHECK_NOFILE`: ticked with option 1 → error; none of `S_MATNR` / `S_CHARG` / `S_MTART` filled →
+  error (`*` in Material = every material on purpose). Mode 4 ignores the checkbox. Called from
+  `F_CHECK_SCREEN` and again in `START-OF-SELECTION`, because a job scheduled directly (SM36, variant)
+  skips the screen checks.
+- `F_CHECK_SCREEN`: with the checkbox, the separator / path / file name / file existence checks are
+  skipped, and a background job no longer needs a file on the application server.
+- `AT SELECTION-SCREEN OUTPUT`: `P_FILE`, `P_SEP`, `P_SRV`, `P_LOC`, `P_NOFNM` are display-only when it is
+  ticked.
+- `F_SUBMIT_JOB` unchanged: `RS_REFRESH_FROM_SELECTOPTIONS` passes the checkbox to the job.
+- List header and run-parameter row (054) show "no input file"; the "nothing to process" message no longer
+  mentions the file.
+- Moving stock back (8Q01 → 8P01) needs no other code change: the plants are parameters, and option 2
+  handles a target plant without split valuation. The 301 carries no valuation type on the issuing side,
+  and none on the receiving side for a non-split target. Customizing: ZPTP_SLOC_MAP entries for the pair
+  8Q01 → 8P01. Not handled: a batch in the target plant flagged for deletion (used as it is).
+- SE38 → Text elements → Selection texts: `P_NOFIL` *No input file (option 2)*.
+
 ## What changed in v1.38 (valuation type of batches without a file line)
 - Scope: batches with stock in 8P01 and no line in the file: option 1, lines added by
   `F_CHECK_SAP_NOT_IN_FILE` (stock of the transfer mode > 0), and transfer mode 4 (project stock, no

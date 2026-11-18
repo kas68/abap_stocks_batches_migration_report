@@ -3,7 +3,7 @@
 *&---------------------------------------------------------------------*
 *& Project : HBM - Split Valuation migration
 *& Scope   : Clearing of batch stocks / Inter-plant transfer
-*& Version : v1.38
+*& Version : v1.39
 *& Package : ZPTP_SPLIT_VAL        Message class: ZPTP_SPLIT_VAL
 *&
 *&---------------------------------------------------------------------*
@@ -181,6 +181,28 @@
 *&   Fiscal years: fiscal year variant of the company code of the target
 *&   plant (T001W-BWKEY -> T001K-BUKRS -> T001-PERIV). Same rules as
 *&   ZPTP_SPLIT_VAL_BATCH_COPY v1.9.
+*&
+*& No input file / stock back from 8Q01 to 8P01 (v1.39):
+*&   - P_NOFIL "No input file" (block B5, option 2 only): no file is
+*&     read, nothing is excluded. Every material with stock of the
+*&     transfer mode in the source plant that matches the selection is
+*&     transferred as in option 2 (checks 014 / 026 / 025, batch
+*&     created in the target plant when missing, no valuation type).
+*&     At least one of Material, Batch, Material type is required
+*&     (Material * = every material on purpose); checked on the screen
+*&     and again at START-OF-SELECTION, since a job scheduled directly
+*&     does not pass the screen checks (F_CHECK_NOFILE). The file
+*&     fields are display-only and their checks skipped (no file on
+*&     the application server needed for a job). Online, background
+*&     and background job alike; one run per transfer mode (1 - 3;
+*&     mode 4 never reads a file).
+*&   - Moving stock back: source plant 8Q01, target plant 8P01, option
+*&     2 (with or without file) for materials not split-valuated in
+*&     8P01. The plants are parameters; ZPTP_SLOC_MAP needs entries
+*&     for the pair 8Q01 -> 8P01. The 301 carries no valuation type on
+*&     the issuing side and none on the receiving side when the target
+*&     plant is not split-valuated. A batch that already exists in the
+*&     target plant is used as it is (not checked for a deletion flag).
 *&
 *& Batch number of the file (v1.10): a numeric batch is normalised with
 *&   leading zeros to 10 characters (123 -> 0000000123) and matched
@@ -968,6 +990,10 @@ SELECTION-SCREEN END OF BLOCK b3.
 SELECTION-SCREEN BEGIN OF BLOCK b5 WITH FRAME TITLE TEXT-b05.
   PARAMETERS: p_split  RADIOBUTTON GROUP opt DEFAULT 'X',        " 1 Split Valuation Materials
               p_nonspl RADIOBUTTON GROUP opt.                    " 2 Non split valuation materials
+* option 2 without input file: nothing excluded, the selection
+* (material / batch / material type) is mandatory           [v1.39]
+  PARAMETERS: p_nofil  TYPE abap_bool AS CHECKBOX                " no input file (option 2)
+                       USER-COMMAND nof.                         " refreshes the screen (file fields)
   PARAMETERS: p_zbat   TYPE abap_bool AS CHECKBOX.               " create batches with zero stock [v0.8]
 SELECTION-SCREEN END OF BLOCK b5.
 
@@ -1021,6 +1047,12 @@ AT SELECTION-SCREEN OUTPUT.
     ELSEIF screen-name = 'P_NOLOG'.
       screen-input = COND #( WHEN p_onl = abap_true OR p_test = abap_false THEN '0' ELSE '1' ).
       MODIFY SCREEN.
+*   No input file: the file fields are display-only            [v1.39]
+    ELSEIF p_nofil = abap_true AND ( screen-name = 'P_FILE' OR screen-name = 'P_SEP'
+                                  OR screen-name = 'P_SRV'  OR screen-name = 'P_LOC'
+                                  OR screen-name = 'P_NOFNM' ).
+      screen-input = '0'.
+      MODIFY SCREEN.
     ENDIF.
   ENDLOOP.
 
@@ -1048,6 +1080,8 @@ START-OF-SELECTION.
   IF p_budat IS INITIAL.
     MESSAGE 'Posting date is required' TYPE 'E'.
   ENDIF.
+* same for the No input file rules (job scheduled directly) [v1.39]
+  PERFORM f_check_nofile.
 
 * Option: empty all the log tables before the run
   IF p_clr = abap_true.
@@ -1477,7 +1511,9 @@ FORM f_check_screen.
 
 * --- background job: no PC file in a job                       [v1.5]
 *     (transfer mode 4 reads no file                           [v1.9])
-  IF p_job = abap_true AND p_loc = abap_true AND p_xprj = abap_false.
+*     (option 2 without input file reads none either           [v1.39])
+  IF p_job = abap_true AND p_loc = abap_true AND p_xprj = abap_false
+     AND NOT ( p_nofil = abap_true AND p_nonspl = abap_true ).
     MESSAGE 'A background job needs the file on the application server - copy it first with ZPTP_SPLIT_VAL_UPLD'
             TYPE 'E'.
   ENDIF.
@@ -1531,6 +1567,15 @@ FORM f_check_screen.
 
 * --- transfer mode 4 (project stock): no input file           [v1.9]
   IF p_xprj = abap_true.
+    IF p_reprc = abap_true.
+      PERFORM f_check_screen_reprc.
+    ENDIF.
+    RETURN.
+  ENDIF.
+
+* --- option 2 without input file: no file checks             [v1.39]
+  PERFORM f_check_nofile.
+  IF p_nofil = abap_true.              " option 2 here (F_CHECK_NOFILE)
     IF p_reprc = abap_true.
       PERFORM f_check_screen_reprc.
     ENDIF.
@@ -1631,6 +1676,28 @@ FORM f_check_screen_reprc.
     WHERE run_id = @p_runid.
   IF sy-subrc <> 0.
     MESSAGE |RUN_ID { p_runid } does not exist in ZPTP_MOV_EXEC| TYPE 'E'.
+  ENDIF.
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*&      Form  F_CHECK_NOFILE                                    [v1.39]
+*&      P_NOFIL "No input file": option 2 only (transfer mode 4 reads no
+*&      file anyway and ignores it). Without a file nothing is excluded,
+*&      so the run must be restricted by Material, Batch or Material type
+*&      (Material = * selects every material on purpose). Called by
+*&      F_CHECK_SCREEN and again at START-OF-SELECTION, because a job
+*&      scheduled directly (SM36, variant) does not pass the screen
+*&      checks. An error ends the run (the job) before anything is read.
+*&---------------------------------------------------------------------*
+FORM f_check_nofile.
+  CHECK p_nofil = abap_true AND p_xprj = abap_false.
+  IF p_nonspl = abap_false.
+    MESSAGE 'No input file applies to option 2 (Non split valuation materials) only'
+            TYPE 'E'.
+  ENDIF.
+  IF s_matnr[] IS INITIAL AND s_charg[] IS INITIAL AND s_mtart[] IS INITIAL.
+    MESSAGE 'No input file: restrict the run by Material, Batch or Material type (Material * = all)'
+            TYPE 'E'.
   ENDIF.
 ENDFORM.
 
@@ -1790,7 +1857,9 @@ FORM f_init.
              'movement, else of the posting date', gv_gjahr_bud, ')'.
     WRITE: / 'Stock moved:', gv_move_txt, '(301 Q, same WBS element)'.
   ELSE.
-  WRITE: / 'Option:', COND string( WHEN p_nonspl = abap_true
+  WRITE: / 'Option:', COND string( WHEN p_nonspl = abap_true AND p_nofil = abap_true   " [v1.39]
+                                   THEN '2 - Non split valuation materials, no input file'
+                                   WHEN p_nonspl = abap_true
                                    THEN '2 - Non split valuation materials'
                                    ELSE '1 - Split Valuation Materials' ).
   WRITE: / 'Stock moved:', gv_move_txt,
@@ -1848,7 +1917,10 @@ FORM f_log_run_params.
     PERFORM f_add_log USING gc_msgid '054' 'W' CHANGING ls_out.
     RETURN.
   ENDIF.
-  ls_out-message = |Run parameters: option { COND string( WHEN p_nonspl = abap_true
+* option first: MSGTX keeps 200 characters                   [v1.39]
+  ls_out-message = |Run parameters: option { COND string( WHEN p_nonspl = abap_true AND p_nofil = abap_true
+                                                          THEN '2 non split, NO INPUT FILE'
+                                                          WHEN p_nonspl = abap_true
                                                           THEN '2 non split' ELSE '1 split' ) }| &&
                    |, transfer mode { SWITCH string( gv_xfer
                                         WHEN gc_xfer_blk THEN '2 blocked (343/301/344)'
@@ -3370,6 +3442,9 @@ ENDFORM.
 *&      Checks: the material is extended to the target plant, batch
 *&      management is the same in both plants, and the material is NOT
 *&      split-valuated in the target plant (no valuation type is needed).
+*&      v1.39: P_NOFIL - no file is read, nothing is excluded; the
+*&      selection screen restricts the run (F_CHECK_NOFILE). Also used
+*&      to move stock back from 8Q01 to 8P01 (plants swapped).
 *&---------------------------------------------------------------------*
 FORM f_prepare_nonsplit.
 
@@ -3380,11 +3455,14 @@ FORM f_prepare_nonsplit.
         lt_prev TYPE gtt_badkey,
         lv_prev TYPE numc3.
 
-  PERFORM f_read_input CHANGING gt_input_raw.
-  IF gt_file_matnr IS INITIAL.
-*   an empty file would send every material of the plant
-    PERFORM f_save_logs.                     " keep the rejected lines
-    MESSAGE 'No usable line in the input file - see the log for rejected lines' TYPE 'E'.
+* P_NOFIL: no file, nothing excluded                          [v1.39]
+  IF p_nofil = abap_false.
+    PERFORM f_read_input CHANGING gt_input_raw.
+    IF gt_file_matnr IS INITIAL.
+*     an empty file would send every material of the plant
+      PERFORM f_save_logs.                   " keep the rejected lines
+      MESSAGE 'No usable line in the input file - see the log for rejected lines' TYPE 'E'.
+    ENDIF.
   ENDIF.
   CLEAR gt_input_raw.                        " the file lines do not drive option 2
 
@@ -3483,7 +3561,11 @@ FORM f_prepare_nonsplit.
   ENDLOOP.
 
   IF gt_input_raw IS INITIAL.
-    MESSAGE 'No material to process: every material with stock is in the input file' TYPE 'I'.
+    IF p_nofil = abap_true.                                     " [v1.39]
+      MESSAGE |No { gv_move_txt } to move in plant { p_wsrc } for the selection| TYPE 'I'.
+    ELSE.
+      MESSAGE 'No material to process: every material with stock is in the input file' TYPE 'I'.
+    ENDIF.
   ENDIF.
 ENDFORM.
 
