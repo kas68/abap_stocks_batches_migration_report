@@ -38,7 +38,7 @@ To migrate everything, run the report once per stock type.
 | Driven by | **The input file** | **SAP stock of 8P01** | **SAP project stock of 8P01** |
 | The file | Says what to move: material, batch, valuation type, quantity | Only says which materials to **leave out** | Not read |
 | Valuation type | From the file | None (the material must not be split-valuated in 8Q01) | From the batch in 8Q01, else from ZPTP_301_VALTYPE; none if the material is not split-valuated in 8Q01 |
-| Stock of 8P01 not in the file | Added and posted with a warning (Full mode), unless "Only file items in src plant" is ticked | This is what is moved | — |
+| Stock of 8P01 not in the file | Added and posted with a warning, unless "Only file items in src plant" is ticked | This is what is moved | — |
 
 Option 1 moves what the file defines; option 2 moves everything else that is not split-valuated in 8Q01. Run with the same file, they cover the whole plant except split-valuated materials missing from the file.
 
@@ -49,7 +49,7 @@ Option 1 moves what the file defines; option 2 moves everything else that is not
 - [ ] Plant 8Q01 exists and is different from the source plant.
 - [ ] ZPTP_SLOC_MAP (SM30) has one entry per storage location of 8P01 holding stock: 8P01 / source storage location → 8Q01 / target storage location. A missing entry blocks the line (024).
 - [ ] Every target storage location of ZPTP_SLOC_MAP exists in 8Q01. A missing one blocks the line (023).
-- [ ] Every material is extended to 8Q01, with a valuation segment for each valuation type of the file. A missing segment blocks the line (003, Full mode).
+- [ ] Every material is extended to 8Q01, with a valuation segment for each valuation type of the file. A missing segment blocks the line (003), unless "Deactivate val. type check" is ticked.
 - [ ] Batch management is the same in 8P01 and 8Q01.
 - [ ] Automatic creation of storage location data is allowed for movement type 301 (OMB3), or the material is already maintained in the receiving storage locations; otherwise the 301 fails with an SAP message.
 - [ ] ZPTP_301_VALTYPE has one active entry per material type for 8Q01, for the fiscal years of the first movements in 8P01 and the fiscal year of the posting date (batches not in the file, project stock).
@@ -99,7 +99,26 @@ MATNR;CHARG;BWTAR;QUANTITY;UOM
 
 ## 3. The selection screen, option by option
 
-The screen has five blocks, in this order: **Execution mode**, **Run control** (with **Input file** and **Maintenance** inside it), **Processing option**, **Stock type transferred**, **Organizational data**. The checks of the screen run only when you execute (F8, background job, print), never while you fill it in.
+The screen has six blocks, in this order: **Direction**, **Execution mode**, **Run control** (with **Input file** and **Maintenance** inside it), **Processing option**, **Stock type transferred**, **Organizational data**. The checks of the screen run only when you execute (F8, background job, print), never while you fill it in.
+
+### 3.0 Block "Direction" (v1.41)
+
+#### Transfer mode (P_FWD) — default
+
+The migration from 8P01 to 8Q01, exactly as before.
+
+#### Backward mode (P_BWD)
+
+Moves stock back from 8Q01 to 8P01. Clicking it fills the screen for you:
+
+- Source plant **8Q01**, target plant **8P01**. You can still change them.
+- Processing option **Non split valuation materials** and **No input file** ticked. Both are greyed out while Backward mode is selected.
+- **Deactivate val. type check**, **Deactivate qty check vs file**, **Only file items in src plant** and **Force qty to source stock** are unticked and greyed out: they belong to option 1 and have no effect here.
+- As with No input file, fill **Material**, **Batch** or **Material type** (`*` in Material = every material).
+
+Then choose the stock type and the execution mode as usual: one run per stock type (1, 2, 3, or 4 for project stock). Clicking **Transfer mode** again puts back 8P01 → 8Q01, option 1 and the file. The list header and the run-parameter row (054) show BACKWARD.
+
+Before the first backward run, ZPTP_SLOC_MAP needs entries for 8Q01 → 8P01.
 
 ### 3.1 Block "Execution mode"
 
@@ -150,16 +169,19 @@ Applies only with Simulation ticked (it is greyed out otherwise, and in Online m
 
 ### 3.2 Block "Run control"
 
-#### Full validation (P_FULL) — default / Direct transfer (P_DIR)
+#### Deactivate val. type check (P_NOVT)
 
-| | Full validation | Direct transfer |
-| --- | --- | --- |
-| Valuation type exists in 8Q01 (003) | checked | not checked |
-| File total = SAP stock (004) | checked | not checked |
-| Stock of 8P01 missing from the file | added and posted with warning 010 | ignored |
-| All other checks | yes | yes |
+Option 1, stock types 1 to 3 (v1.40). Turns off the check "the valuation type of the line exists in 8Q01" (003), for normal lines and for zero-stock batches. The 301 then carries a valuation type only if the material is split-valuated in the target plant. All other checks stay active. Use it only for materials agreed in advance whose split valuation is not yet active in 8Q01, or to post a file to a plant without split valuation. Option 2 and project stock ignore it.
 
-Use **Full validation** for the migration. Use **Direct transfer** only for materials agreed in advance whose split valuation is not yet active in 8Q01: the 301 then carries a valuation type only if the material is split-valuated in 8Q01. Option 2 and project stock always run their own checks and ignore this choice.
+It replaces the former choice Full validation / Direct transfer (P_FULL / P_DIR). Direct transfer switched three checks off at once; each one now has its own checkbox:
+
+| Former Direct transfer | Now |
+| --- | --- |
+| Valuation type exists in 8Q01 (003) not checked | **Deactivate val. type check** |
+| File total = SAP stock (004) not checked | **Deactivate qty check vs file** |
+| Stock of 8P01 missing from the file ignored | **Only file items in src plant** (also leaves out file lines not in 8P01, status X / 061) |
+
+The column *Mode* of the list and of ZPTP_MOV_EXEC shows D when the valuation type check was deactivated, F otherwise. Variants that used Direct transfer must be re-created with these checkboxes (the old radio buttons no longer exist).
 
 #### Deactivate qty check vs file (P_NOQTY)
 
@@ -195,7 +217,7 @@ Option 1 only. Ticked, the run is limited strictly to the file:
 - a file line is treated only if its material is extended to 8P01 and, for a line with a batch, the batch exists in 8P01. Other lines are left out with status X (061), not as errors;
 - stock of 8P01 that is **not** in the file is **not** added (no 010 / 011 rows).
 
-Unticked, the report also picks up stock of 8P01 missing from the file (Full mode). Use it when the file is the complete, agreed scope and nothing else must move.
+Unticked, the report also picks up stock of 8P01 missing from the file. Use it when the file is the complete, agreed scope and nothing else must move.
 
 #### ALV status (S_STAT)
 
@@ -240,7 +262,7 @@ Option 2: every material with stock of the type moved in 8P01 that is **not in t
 
 - The file lists the materials to leave out (any line, even a rejected one, excludes its material). An empty file is refused. To run without a file, tick **No input file** (below).
 - Refused materials: split-valuated in 8Q01 (025: put it in the file and use option 1), not extended to 8Q01 (014), different batch management (026).
-- Full / Direct, the quantity check, "Force qty to source stock" and "Only file items in src plant" do not apply.
+- "Deactivate val. type check", the quantity check, "Force qty to source stock" and "Only file items in src plant" do not apply.
 
 #### No input file (P_NOFIL)
 
@@ -273,7 +295,7 @@ Creates in 8Q01 the batches that have **no stock** in 8P01, without posting any 
 - Valuation type: the one of the batch in 8Q01; none if the material is not split-valuated in 8Q01; otherwise a batch without valuation type gets the one of ZPTP_301_VALTYPE (059), and a missing batch is created with it.
 - ZPTP_301_VALTYPE is read for 8Q01 and the material type, for the fiscal year of the batch's first movement in 8P01 (reversals left out), else for the fiscal year of the posting date. Several active entries (064) or none (058): the line ends in E and the next one is processed.
 - The material must be extended to and batch-managed in 8Q01. A line that cannot be transferred gets status W and the next one is processed.
-- Full / Direct, the quantity and file name checks, "Force qty", "Only file items" and "Create batches with zero stock" do not apply.
+- "Deactivate val. type check", the quantity and file name checks, "Force qty", "Only file items" and "Create batches with zero stock" do not apply.
 
 ### 3.7 Block "Organizational data"
 
@@ -296,7 +318,7 @@ The filters also narrow the "stock missing from the file" step: run the final mi
 | Simulation | yes | yes | yes | **no** (greyed out) | yes |
 | Simulation without log | yes | yes | yes | **no** (greyed out) | with Simulation |
 | Run as background job | yes | yes | yes | **no** | yes |
-| Full / Direct | yes | ignored | ignored | yes | yes |
+| Deactivate val. type check | yes | ignored | ignored | yes | yes |
 | Deactivate qty check | yes | ignored | ignored | yes | yes |
 | Deactivate file name check | yes | yes | ignored | yes | yes |
 | Force qty to source stock | yes | ignored | ignored | yes | yes |
@@ -315,7 +337,7 @@ Save your settings as variants (Goto → Variants → Save as Variant), for exam
 
 | Variant | Settings |
 | --- | --- |
-| SIM_UNR | Background, Simulation (without log), Full validation, option 1, type 1, server file |
+| SIM_UNR | Background, Simulation (without log), all checks, option 1, type 1, server file |
 | REAL_UNR | Same, Simulation unticked |
 | ONLINE_UNR | Online, option 1, type 1 |
 | SIM_NONSPL | Background, Simulation, option 2, type 1 |
@@ -327,8 +349,8 @@ A background job scheduled in SM36 needs a variant.
 
 | Goal | Settings |
 | --- | --- |
-| Check the file without posting | Background, **Simulation**, Full validation (Simulation without log ticked: nothing stored; untick it to keep the simulation in the log) |
-| Real migration of the file, all at once | Background, Simulation unticked, Full validation (with "Run as background job" for a large file) |
+| Check the file without posting | Background, **Simulation**, all checks (no Deactivate box) (Simulation without log ticked: nothing stored; untick it to keep the simulation in the log) |
+| Real migration of the file, all at once | Background, Simulation unticked, all checks (with "Run as background job" for a large file) |
 | Post only the file, nothing else | add **Only file items in src plant** |
 | File quantities out of date | add **Force qty to source stock** |
 | Post selected materials under control | **Online**, double-click the material, Post |
@@ -336,7 +358,8 @@ A background job scheduled in SM36 needs a variant.
 | Migrate non-split materials | **Non split valuation materials**, same file, Simulation first |
 | Migrate blocked / QI stock | Stock type 2 or 3 with a file extracted for that type |
 | Migrate project stock | Stock type 4, no file |
-| Move stock back from 8Q01 to 8P01 (materials not split-valuated in 8P01) | Source plant **8Q01**, target plant **8P01**, **Non split valuation materials** + **No input file**, Material `*` (or a narrower selection), one run per stock type, Simulation first. ZPTP_SLOC_MAP must have entries for 8Q01 → 8P01 |
+| Post materials whose split valuation is not yet active in 8Q01 (former Direct transfer) | **Deactivate val. type check**, plus **Deactivate qty check** / **Only file items** if agreed |
+| Move stock back from 8Q01 to 8P01 (materials not split-valuated in 8P01) | **Backward mode** (fills 8Q01 → 8P01, Non split valuation materials, No input file), Material `*` (or a narrower selection), one run per stock type, Simulation first. ZPTP_SLOC_MAP must have entries for 8Q01 → 8P01 |
 | Large volume in slices | **Max. materials per run** = N, same RUN_ID for each run |
 | Fix the last errors | RUN_ID of the real run + **Reprocess errors**, or Online and Post the failed lines again |
 
@@ -350,7 +373,7 @@ A background job scheduled in SM36 needs a variant.
 ### Step 2 — Full simulation
 
 1. Start ZPTP_SPLIT_VAL_MIG. Execution mode: **Background**, **Simulation** ticked.
-2. Run control: Full validation; leave the other checkboxes unticked.
+2. Run control: leave the checkboxes unticked (all checks on).
 3. Input file: choose the file. Maintenance: Run ID blank.
 4. Processing option: option 1. Stock type: the one of the file. Organizational data: plants, posting date of the real run, no filters.
 5. Press F8 (or tick "Run as background job" for a large file).
@@ -449,6 +472,7 @@ A posted line keeps its success message ("Material document …"). Warnings foun
 | File name … does not match the stock type | Use the file extracted for this stock type, or choose the right stock type; tick "Deactivate file name check" only if you are sure. |
 | A background job needs the file on the application server | Copy the file with ZPTP_SPLIT_VAL_UPLD and choose Application server (not needed with No input file). |
 | No input file applies to option 2 (Non split valuation materials) only | Choose option 2, or untick No input file. |
+| Backward mode runs option 2 (Non split valuation materials) with No input file | The variant holds other values: click Backward mode again, or save the variant again. |
 | No input file: restrict the run by Material, Batch or Material type | Fill one of them; `*` in Material selects every material. |
 | Online mode runs in dialog | Untick "Run as background job", or choose Background. |
 | The maximum number of materials cannot be negative | Enter 0 (no limit) or a positive number. |
@@ -527,7 +551,7 @@ A posted line keeps its success message ("Material document …"). Warnings foun
 - Never post before a clean simulation of the same file, the same day.
 - Keep the input file of every real run with its RUN_ID.
 - Run the final migration without filters.
-- Use Direct transfer, "Deactivate qty check" and "Force qty" only when agreed.
+- Use "Deactivate val. type check", "Deactivate qty check" and "Force qty" only when agreed.
 - Never delete a run with postings: ZPTP_MOV_EXEC is the audit trail.
 - To reverse a posting, cancel the document in MIGO / MBST, then correct and post the line again.
 - Batch classification is not copied: plan it separately if needed.

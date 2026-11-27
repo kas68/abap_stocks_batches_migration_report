@@ -3,7 +3,7 @@
 *&---------------------------------------------------------------------*
 *& Project : HBM - Split Valuation migration
 *& Scope   : Clearing of batch stocks / Inter-plant transfer
-*& Version : v1.39
+*& Version : v1.41
 *& Package : ZPTP_SPLIT_VAL        Message class: ZPTP_SPLIT_VAL
 *&
 *&---------------------------------------------------------------------*
@@ -51,8 +51,8 @@
 *&     the target plant (batch-managed only), then 301. The material must
 *&     not be split-valuated in the target plant (ZPTP_SPLIT_VAL 025) and
 *&     no valuation type is read or posted. Test run, RUN_ID / restart
-*&     and logging work as for option 1; P_FULL / P_DIR are ignored
-*&     (the checks of option 2 always run).
+*&     and logging work as for option 1; P_NOVT is ignored (the checks
+*&     of option 2 always run; v1.40, was P_FULL / P_DIR).
 *&
 *& Zero-stock batches (v0.8) - P_ZBAT, both options: the batch is created
 *&   in the target plant (if missing) although the unrestricted stock in
@@ -117,8 +117,9 @@
 *&   valuation type is the one the file gives for the other batches of
 *&   the same material (when they all agree), else the first valuation
 *&   type of the material in the target plant; none when the material is
-*&   not split-valuated there. Full Validation Mode, option 1, normal run
-*&   (not on a reprocess-errors run), as the former check.
+*&   not split-valuated there. Option 1, normal run (not on a
+*&   reprocess-errors run), not with P_FONLY (v1.40: no longer tied to
+*&   Full Validation Mode, which was removed).
 *&   v1.38: for batch-managed materials the valuation type comes from
 *&   the batch in the target plant or ZPTP_301_VALTYPE (see v1.38 below);
 *&   the rule above stays for non-batch materials.
@@ -149,7 +150,7 @@
 *&   material type, plant, material type, generic). A failing line is
 *&   logged with status W and skipped (v1.38: status E when ZPTP_301_
 *&   VALTYPE gives no single entry, 058 / 064); the next one is processed.
-*&   P_SPLIT / P_NONSPL, P_FULL / P_DIR, P_NOQTY and P_ZBAT do not apply.
+*&   P_SPLIT / P_NONSPL, P_NOVT, P_NOQTY and P_ZBAT do not apply.
 *&
 *& Valuation type of the batches without a file line (v1.38) - option 1
 *&   (batches with stock of the transfer mode added by
@@ -203,6 +204,37 @@
 *&     the issuing side and none on the receiving side when the target
 *&     plant is not split-valuated. A batch that already exists in the
 *&     target plant is used as it is (not checked for a deletion flag).
+*&
+*& Valuation type check instead of Full / Direct mode (v1.40):
+*&   The radio buttons P_FULL / P_DIR are replaced by the checkbox P_NOVT
+*&   "Deactivate val. type check" (block B3, option 1, transfer modes
+*&   1 - 3). It skips check 3.3 (003: the valuation type of the line
+*&   exists in the target plant), for normal lines and for zero-stock
+*&   batches (P_ZBAT); a material not split-valuated in the target plant
+*&   is then posted without valuation type. The two other effects of the
+*&   former Direct mode have their own checkboxes: P_NOQTY (no quantity
+*&   check 3.5) and P_FONLY (no line added for SAP stock missing from
+*&   the file). Former Direct mode = P_NOVT + P_NOQTY + P_FONLY (P_FONLY
+*&   also leaves out, status X / 061, file lines not in the source
+*&   plant). RUN_ID log field RUN_MODE: D = valuation type check
+*&   deactivated, F = all checks.
+*&
+*& Direction (v1.41) - block B9, first on the screen:
+*&   - Transfer mode (P_FWD, default): the migration exactly as before.
+*&   - Backward mode (P_BWD): stock back from 8Q01 to 8P01. Clicking it
+*&     proposes source plant 8Q01 and target plant 8P01 (editable),
+*&     and sets option 2 (Non split valuation materials) with "No input
+*&     file", both display-only while Backward mode is selected; the
+*&     rules of v1.39 apply (Material / Batch / Material type required).
+*&     "Deactivate val. type check", "Deactivate qty check vs file",
+*&     "Only file items in src plant" and "Force qty to source stock"
+*&     (option 1 only) are cleared and display-only too.
+*&     Clicking Transfer mode again restores 8P01 -> 8Q01, option 1 and
+*&     a file (F_DIRECTION_SWITCH, PAI of USER-COMMAND DIR). Backward
+*&     mode with another option or with a file (variant, job scheduled
+*&     directly) is refused (F_CHECK_DIRECTION). Stock types 1 - 3 and
+*&     project stock (4) alike. List header and run-parameter row (054)
+*&     show BACKWARD.
 *&
 *& Batch number of the file (v1.10): a numeric batch is normalised with
 *&   leading zeros to 10 characters (123 -> 0000000123) and matched
@@ -327,11 +359,11 @@
 *&   found SAP stock. F_FILL_XCHPF, called by F_ADD_LOG and
 *&   F_ALV_DECORATE.
 *&
-*& Execution strategies (sec.5):
-*&   - Full Validation Mode  : runs all checks 3.2 - 3.5 (default).
-*&   - Direct Transfer Mode  : bypasses the validation logic; used for
-*&                             materials without Split Valuation yet active
-*&                             in the target plant.
+*& Execution strategies (sec.5), v1.40: every check runs by default; the
+*&   checkboxes of block B3 deactivate one each: P_NOVT valuation type
+*&   (3.3), P_NOQTY quantity (3.5), P_NOFNM file name; P_FONLY adds no
+*&   line for SAP stock missing from the file (3.2). Until v1.39: Full
+*&   Validation Mode / Direct Transfer Mode (all of 3.2, 3.3, 3.5 off).
 *& Simulation (sec.7): P_TEST = 'X' (TESTRUN) - no movement, full logging.
 *& RUN_ID / restart (sec.6): each run = RUN_ID + incremental sequence
 *&   (001,002,...). A restart can target error-only lines.
@@ -401,7 +433,10 @@ CONSTANTS:
   gc_xfer_qi    TYPE c VALUE '3',   " quality inspection: 321 / 301 / 322
   gc_xfer_prj   TYPE c VALUE '4',   " project stock: 301 Q            [v1.9]
   gc_sobkz_prj  TYPE sobkz VALUE 'Q',  " special stock: project       [v1.9]
-  gc_mdoc       TYPE c LENGTH 4 VALUE 'MDOC'. " MATDOC-RECORD_TYPE, material document item [v1.38]
+  gc_mdoc       TYPE c LENGTH 4 VALUE 'MDOC', " MATDOC-RECORD_TYPE, material document item [v1.38]
+* plants proposed by the direction (block B9)                [v1.41]
+  gc_werks_old  TYPE werks_d VALUE '8P01',   " source plant of the migration
+  gc_werks_new  TYPE werks_d VALUE '8Q01'.   " new split-valuation plant
 
 * online mode                                                  [v1.13]
 CONSTANTS:
@@ -947,6 +982,15 @@ DATA: gv_sel_matnr TYPE matnr,
 *&---------------------------------------------------------------------*
 *&  Selection screen
 *&---------------------------------------------------------------------*
+* direction, first on the screen: Transfer mode = the migration as
+* before (8P01 -> 8Q01); Backward mode = stock back from 8Q01 to 8P01,
+* option 2 without input file (F_DIRECTION_SWITCH)          [v1.41]
+SELECTION-SCREEN BEGIN OF BLOCK b9 WITH FRAME TITLE TEXT-b09.
+  PARAMETERS: p_fwd RADIOBUTTON GROUP dir DEFAULT 'X'            " Transfer mode
+                    USER-COMMAND dir,                            " sets the proposals of the direction
+              p_bwd RADIOBUTTON GROUP dir.                       " Backward mode
+SELECTION-SCREEN END OF BLOCK b9.
+
 * execution mode, own block, shown first: online, then background
 *                                                       [v1.13, v1.15]
 SELECTION-SCREEN BEGIN OF BLOCK b8 WITH FRAME TITLE TEXT-b08.
@@ -961,8 +1005,8 @@ SELECTION-SCREEN END OF BLOCK b8.
 
 * run control                                               [v1.1]
 SELECTION-SCREEN BEGIN OF BLOCK b3 WITH FRAME TITLE TEXT-b03.
-  PARAMETERS: p_full  RADIOBUTTON GROUP mod DEFAULT 'X',         " Full Validation Mode
-              p_dir   RADIOBUTTON GROUP mod.                     " Direct Transfer Mode
+* v1.40: replaces Full Validation / Direct Transfer Mode (P_FULL / P_DIR)
+  PARAMETERS: p_novt  TYPE abap_bool AS CHECKBOX.                " deactivate the valuation type check (003) [v1.40]
   PARAMETERS: p_noqty TYPE abap_bool AS CHECKBOX.                " deactivate the quantity check vs file [v0.9, moved v1.6]
   PARAMETERS: p_nofnm TYPE abap_bool AS CHECKBOX.                " deactivate the file name check [v1.11]
   PARAMETERS: p_fqty  TYPE abap_bool AS CHECKBOX.                " force quantity = source-plant stock [v1.12]
@@ -1047,6 +1091,14 @@ AT SELECTION-SCREEN OUTPUT.
     ELSEIF screen-name = 'P_NOLOG'.
       screen-input = COND #( WHEN p_onl = abap_true OR p_test = abap_false THEN '0' ELSE '1' ).
       MODIFY SCREEN.
+*   Backward mode: option 2 without input file, fixed; the option 1
+*   checkboxes it ignores are greyed out                        [v1.41]
+    ELSEIF p_bwd = abap_true AND ( screen-name = 'P_SPLIT' OR screen-name = 'P_NONSPL'
+                                OR screen-name = 'P_NOFIL' OR screen-name = 'P_NOVT'
+                                OR screen-name = 'P_NOQTY' OR screen-name = 'P_FONLY'
+                                OR screen-name = 'P_FQTY' ).
+      screen-input = '0'.
+      MODIFY SCREEN.
 *   No input file: the file fields are display-only            [v1.39]
     ELSEIF p_nofil = abap_true AND ( screen-name = 'P_FILE' OR screen-name = 'P_SEP'
                                   OR screen-name = 'P_SRV'  OR screen-name = 'P_LOC'
@@ -1060,6 +1112,7 @@ AT SELECTION-SCREEN OUTPUT.
 *&  Screen consistency                                        [v0.2 - 2]
 *&---------------------------------------------------------------------*
 AT SELECTION-SCREEN.
+  PERFORM f_direction_switch.                                   " [v1.41]
   PERFORM f_check_screen.
 
 *&---------------------------------------------------------------------*
@@ -1081,6 +1134,7 @@ START-OF-SELECTION.
     MESSAGE 'Posting date is required' TYPE 'E'.
   ENDIF.
 * same for the No input file rules (job scheduled directly) [v1.39]
+  PERFORM f_check_direction.                                    " [v1.41]
   PERFORM f_check_nofile.
 
 * Option: empty all the log tables before the run
@@ -1509,6 +1563,9 @@ FORM f_check_screen.
     RETURN.
   ENDIF.
 
+* --- direction: Backward mode = option 2 without input file  [v1.41]
+  PERFORM f_check_direction.
+
 * --- background job: no PC file in a job                       [v1.5]
 *     (transfer mode 4 reads no file                           [v1.9])
 *     (option 2 without input file reads none either           [v1.39])
@@ -1702,6 +1759,54 @@ FORM f_check_nofile.
 ENDFORM.
 
 *&---------------------------------------------------------------------*
+*&      Form  F_DIRECTION_SWITCH                                [v1.41]
+*&      PAI of the direction radio buttons (USER-COMMAND DIR): sets the
+*&      proposals of the direction chosen, shown at the next PBO.
+*&        Transfer mode: source 8P01, target 8Q01, option 1, file
+*&                       (the selection screen defaults, as before);
+*&        Backward mode: source 8Q01, target 8P01, option 2 without
+*&                       input file (both fixed, AT SELECTION-SCREEN
+*&                       OUTPUT; the plants stay editable); P_NOVT,
+*&                       P_NOQTY, P_FONLY, P_FQTY cleared and greyed
+*&                       out (option 1 only, ignored by option 2).
+*&      Only when the direction is clicked: other user commands keep the
+*&      values typed.
+*&---------------------------------------------------------------------*
+FORM f_direction_switch.
+  CHECK sy-ucomm = 'DIR'.
+  IF p_bwd = abap_true.
+    p_wsrc   = gc_werks_new.
+    p_wdst   = gc_werks_old.
+    p_split  = abap_false.
+    p_nonspl = abap_true.
+    p_nofil  = abap_true.
+*   option 1 checkboxes, ignored by option 2: cleared and greyed out
+    CLEAR: p_novt, p_noqty, p_fonly, p_fqty.
+  ELSE.
+    p_wsrc   = gc_werks_old.
+    p_wdst   = gc_werks_new.
+    p_split  = abap_true.
+    p_nonspl = abap_false.
+    p_nofil  = abap_false.
+  ENDIF.
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*&      Form  F_CHECK_DIRECTION                                 [v1.41]
+*&      Backward mode runs option 2 without input file. The screen fixes
+*&      both; checked again (F_CHECK_SCREEN and START-OF-SELECTION) for
+*&      a variant or a job scheduled directly that would hold other
+*&      values. The plants are not checked: 8Q01 -> 8P01 is a proposal.
+*&---------------------------------------------------------------------*
+FORM f_check_direction.
+  CHECK p_bwd = abap_true.
+  IF p_nonspl = abap_false OR p_nofil = abap_false.
+    MESSAGE 'Backward mode runs option 2 (Non split valuation materials) with No input file'
+            TYPE 'E'.
+  ENDIF.
+ENDFORM.
+
+*&---------------------------------------------------------------------*
 *&      Form  F_SUBMIT_JOB                                      [v1.5]
 *&      P_JOB: the report submits itself, with every value of the
 *&      selection screen (RS_REFRESH_FROM_SELECTOPTIONS), as a background
@@ -1806,7 +1911,7 @@ FORM f_init.
     WHERE werks_src = @p_wsrc
       AND werks_dst = @p_wdst.
 
-* Option 2 always runs its own checks: P_DIR is ignored   [v0.7]
+* Option 2 always runs its own checks: P_NOVT is ignored  [v0.7, v1.40]
   gv_xfer = COND #( WHEN p_xblk = abap_true THEN gc_xfer_blk
                     WHEN p_xqi  = abap_true THEN gc_xfer_qi
                     WHEN p_xprj = abap_true THEN gc_xfer_prj          " [v1.9]
@@ -1820,9 +1925,11 @@ FORM f_init.
 * the file is compared with the stock being moved              [v1.7]
   gv_scope_txt = gv_move_txt.
 
-* mode 4 has no file and no Direct mode: always the full checks [v1.9]
-  gv_run_mode = COND #( WHEN p_dir = abap_true AND p_split = abap_true
-                                               AND gv_xfer <> gc_xfer_prj
+* RUN_MODE of the log: D = valuation type check deactivated (P_NOVT,
+* option 1, modes 1 - 3), F = all checks; mode 4 has no file and always
+* checks                                                [v1.9, v1.40]
+  gv_run_mode = COND #( WHEN p_novt = abap_true AND p_split = abap_true
+                                                AND gv_xfer <> gc_xfer_prj
                         THEN gc_mode_dir ELSE gc_mode_full ).
 
 * mode 4: fiscal year and valuation type rules            [v1.9]
@@ -1848,9 +1955,12 @@ FORM f_init.
   ENDIF.
 
   WRITE: / 'HBM Split Valuation'.
+  IF p_bwd = abap_true.                                         " [v1.41]
+    WRITE: / 'Backward mode: stock back from plant', p_wsrc, 'to plant', p_wdst.
+  ENDIF.
   WRITE: / 'RUN_ID:', gv_run_id, 'Seq:', gv_run_seq,
-           'Mode:', COND string( WHEN gv_run_mode = gc_mode_dir
-                                 THEN 'DIRECT' ELSE 'FULL' ).
+           'Valuation type check:', COND string( WHEN gv_run_mode = gc_mode_dir   " [v1.40]
+                                                 THEN 'OFF' ELSE 'ON' ).
   IF gv_xfer = gc_xfer_prj.                                     " [v1.9]
     WRITE: / 'Option: project stock, no input file - quantities from MSPR,',
              'valuation type from plant', p_wdst, '/ ZPTP_301_VALTYPE (fiscal year of the first',
@@ -1907,7 +2017,8 @@ FORM f_log_run_params.
                                       WHEN gc_xfer_qi  THEN '321'
                                       ELSE gc_mov_type ).
   IF gv_xfer = gc_xfer_prj.                                     " [v1.9]
-    ls_out-message = |Run parameters: transfer mode 4 project stock (301 Q, same WBS element), | &&
+    ls_out-message = |Run parameters: { COND string( WHEN p_bwd = abap_true THEN `BACKWARD, ` ) }| &&
+                     |transfer mode 4 project stock (301 Q, same WBS element), | &&
                      |no input file, valuation type: batch of { p_wdst } or ZPTP_301_VALTYPE | &&
                      |(FY of 1st movement, else of posting date { gv_gjahr_bud }; | &&
                      |{ lines( gt_vtrule ) } entries)| &&
@@ -1918,7 +2029,8 @@ FORM f_log_run_params.
     RETURN.
   ENDIF.
 * option first: MSGTX keeps 200 characters                   [v1.39]
-  ls_out-message = |Run parameters: option { COND string( WHEN p_nonspl = abap_true AND p_nofil = abap_true
+  ls_out-message = |Run parameters: { COND string( WHEN p_bwd = abap_true THEN `BACKWARD, ` ) }| &&   " [v1.41]
+                   |option { COND string( WHEN p_nonspl = abap_true AND p_nofil = abap_true
                                                           THEN '2 non split, NO INPUT FILE'
                                                           WHEN p_nonspl = abap_true
                                                           THEN '2 non split' ELSE '1 split' ) }| &&
@@ -1936,7 +2048,8 @@ FORM f_log_run_params.
                    |, quantity: { COND string( WHEN p_fqty = abap_true AND p_split = abap_true
                                                THEN |forced to stock of { p_wsrc }|
                                                ELSE 'from file' ) }| &&                    " [v1.12]
-                   |, { COND string( WHEN gv_run_mode = gc_mode_dir THEN 'DIRECT' ELSE 'FULL' ) }| &&
+                   |, valuation type check: { COND string( WHEN gv_run_mode = gc_mode_dir
+                                                           THEN 'OFF' ELSE 'ON' ) }| &&
                    |, log: { COND string( WHEN p_test = abap_true AND p_nolog = abap_true
                                           THEN 'OFF (simulation without log)' ELSE 'ON' ) }| &&   " [v1.34]
                    |, zero-stock batches: { COND string( WHEN p_zbat = abap_true
@@ -3276,10 +3389,6 @@ FORM f_check_sap_not_in_file.
         lv_msg  TYPE bapi_msg,
         lv_info TYPE bapi_msg.
 
-  IF gv_run_mode = gc_mode_dir.
-    RETURN.                          " Direct mode bypasses validations
-  ENDIF.
-
 * valuation types the file gives per material (usable lines only)
   LOOP AT gt_input_raw INTO ls_raw WHERE bad = abap_false AND bwtar IS NOT INITIAL.
     INSERT VALUE lty_fvt( matnr = ls_raw-matnr bwtar = ls_raw-bwtar ) INTO TABLE lt_fvt.
@@ -3733,7 +3842,7 @@ FORM f_process_line USING is_raw TYPE gty_input_raw.
         ls_alloc TYPE gty_alloc,
         lv_avail TYPE menge_d,
         lv_aok   TYPE abap_bool,
-        lv_full  TYPE abap_bool,
+        lv_vtchk TYPE abap_bool,                        " valuation type check active [v1.40]
         lv_found TYPE abap_bool,
         lv_mblnr TYPE mblnr,
         lv_mjahr TYPE mjahr,
@@ -3755,8 +3864,8 @@ FORM f_process_line USING is_raw TYPE gty_input_raw.
 * memorised batch-extension result per MATNR + CHARG          [v0.2 - 6]
   DATA: ls_done TYPE gty_done.
 
-  lv_full = COND #( WHEN gv_run_mode = gc_mode_full THEN abap_true
-                                                     ELSE abap_false ).
+* valuation type check (3.3) unless P_NOVT                   [v1.40]
+  lv_vtchk = xsdbool( gv_run_mode = gc_mode_full ).
 
   ls_raw = is_raw.
 
@@ -3796,7 +3905,7 @@ FORM f_process_line USING is_raw TYPE gty_input_raw.
   IF ls_raw-menge = 0.
 *     P_ZBAT: create the batch in the target plant, no movement [v0.8]
     IF p_zbat = abap_true.
-      PERFORM f_zero_batch USING ls_raw lv_full
+      PERFORM f_zero_batch USING ls_raw lv_vtchk
                            CHANGING ls_out gt_done lv_zdone.
       IF lv_zdone = abap_true.
         RETURN.
@@ -3825,12 +3934,15 @@ FORM f_process_line USING is_raw TYPE gty_input_raw.
     RETURN.
   ENDIF.
 
-*   ===== Full Validation Mode checks (bypassed in Direct mode) =====
-  IF lv_full = abap_true AND p_split = abap_true.
+*   ===== checks of option 1 (v1.40: each one deactivated by its own
+*   checkbox, no more Full / Direct mode) =====
+  IF p_split = abap_true.
 
 *     3.3 valuation-type segment must exist in target plant (a line
-*     added from SAP stock without valuation type is not split) [v1.6]
-    IF NOT ( ls_raw-auto = abap_true AND ls_raw-bwtar IS INITIAL ) AND
+*     added from SAP stock without valuation type is not split) [v1.6];
+*     P_NOVT deactivates it                                   [v1.40]
+    IF lv_vtchk = abap_true AND
+       NOT ( ls_raw-auto = abap_true AND ls_raw-bwtar IS INITIAL ) AND
        lcl_help=>is_segment_created( iv_matnr = ls_raw-matnr
                                      iv_bwkey = p_wdst
                                      iv_bwtar = ls_raw-bwtar ) = abap_false.
@@ -3859,9 +3971,8 @@ FORM f_process_line USING is_raw TYPE gty_input_raw.
 
 *   --- Target valuation type                               [v0.3-18]
 *   Posted only when the material is split-valuated in the target plant.
-*   In Full Validation Mode this is guaranteed by the 3.3 check; in
-*   Direct Transfer Mode a material without split valuation is posted
-*   without valuation type.
+*   The 3.3 check guarantees it; with P_NOVT (check deactivated) a
+*   material without split valuation is posted without valuation type.
   lv_split = lcl_help=>is_split_valuated( iv_matnr = ls_raw-matnr
                                           iv_bwkey = p_wdst ).
   lv_vt = COND #( WHEN lv_split = abap_true THEN ls_raw-bwtar ELSE space ).
@@ -4918,12 +5029,12 @@ ENDFORM.
 *&      P_ZBAT: batch of a zero-quantity line created in the target
 *&      plant, no movement. Only for a batch-managed material with a
 *&      batch; otherwise CV_DONE stays false and the line is handled as a
-*&      normal zero line (status Z). Option 1 in Full mode: the valuation
-*&      type must exist in the target plant (3.3). Option 2 carries no
-*&      valuation type.
+*&      normal zero line (status Z). Option 1: the valuation type must
+*&      exist in the target plant (3.3), unless P_NOVT (IV_VTCHK blank,
+*&      v1.40). Option 2 carries no valuation type.
 *&---------------------------------------------------------------------*
-FORM f_zero_batch USING is_raw  TYPE gty_input_raw
-                        iv_full TYPE abap_bool
+FORM f_zero_batch USING is_raw   TYPE gty_input_raw
+                        iv_vtchk TYPE abap_bool
                   CHANGING cs_out  TYPE gty_out
                            ct_done TYPE gtt_done
                            cv_done TYPE abap_bool.
@@ -4950,7 +5061,7 @@ FORM f_zero_batch USING is_raw  TYPE gty_input_raw
   cs_out-xchpf = gc_xchpf.
 
   IF p_split = abap_true.
-    IF iv_full = abap_true AND
+    IF iv_vtchk = abap_true AND
        lcl_help=>is_segment_created( iv_matnr = is_raw-matnr
                                      iv_bwkey = p_wdst
                                      iv_bwtar = is_raw-bwtar ) = abap_false.

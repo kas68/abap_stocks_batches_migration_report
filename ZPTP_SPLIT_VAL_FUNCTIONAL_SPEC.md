@@ -51,16 +51,16 @@ For stock types 1 to 3, the two processing options (block "Processing option", s
 | --- | --- | --- | --- |
 | Driven by | **The input file** | **SAP stock of the source plant** | **SAP project stock of the source plant** (MSPR) |
 | Role of the file | Defines what is moved: material, batch, valuation type and quantity of every line | Exclusion list only: its materials are left out; batches, valuation types and quantities are ignored. v1.39: no file at all with P_NOFIL (nothing excluded, selection mandatory) | **None: no file is read.** A file prepared for option 1 has no effect, even if it lists the same batches |
-| Role of SAP stock | Confirms that the stock is there (006), equals the file (004, Full mode) and covers each line (005) | Gives the lines: every material + batch **not** in the file, with its whole stock | Gives the lines: every material + batch + WBS element in project stock, with its whole project stock |
-| Stock in SAP but not in the file | Added and posted with warning 010 (Full mode), unless P_FONLY is ticked | This is precisely what is transferred | Not applicable (no file) |
-| Valuation type | From the file; must exist in the target plant (003, Full mode) | None: the material must **not** be split-valuated in the target plant (025) | Determined in the target plant, never from a file: the valuation type of the batch in the target plant, else the one of table ZPTP_301_VALTYPE (set on the batch, or used to create it); none when the material is not split-valuated in the target plant (v1.38) |
+| Role of SAP stock | Confirms that the stock is there (006), equals the file (004, unless P_NOQTY) and covers each line (005) | Gives the lines: every material + batch **not** in the file, with its whole stock | Gives the lines: every material + batch + WBS element in project stock, with its whole project stock |
+| Stock in SAP but not in the file | Added and posted with warning 010, unless P_FONLY is ticked | This is precisely what is transferred | Not applicable (no file) |
+| Valuation type | From the file; must exist in the target plant (003, unless P_NOVT) | None: the material must **not** be split-valuated in the target plant (025) | Determined in the target plant, never from a file: the valuation type of the batch in the target plant, else the one of table ZPTP_301_VALTYPE (set on the batch, or used to create it); none when the material is not split-valuated in the target plant (v1.38) |
 | Movement | 301 (with 343 / 344 or 321 / 322 for types 2 and 3) | 301 (idem), without valuation type | 301 Q to the same WBS element |
 | Main checks | File line checks, valuation segment, quantity check | Material extended to the target plant (014), same batch management (026), not split-valuated (025) | Material extended to and batch-managed in the target plant (014, 026), ZPTP_301_VALTYPE entry (058) |
-| Parameters that do not apply | — | P_FULL / P_DIR, P_NOQTY, P_FQTY, P_FONLY | P_SPLIT / P_NONSPL, P_FILE, P_FULL / P_DIR, P_NOQTY, P_FQTY, P_FONLY, P_ZBAT, file name check |
+| Parameters that do not apply | — | P_NOVT, P_NOQTY, P_FQTY, P_FONLY | P_SPLIT / P_NONSPL, P_FILE, P_NOVT, P_NOQTY, P_FQTY, P_FONLY, P_ZBAT, file name check |
 
 Option 1 moves what the file defines; option 2 moves everything else in the source plant that is not split-valuated in the target plant. Run with the same file, the two options cover the source plant, except split-valuated materials missing from the file. Project stock is transferred in a separate run (stock type 4), driven by SAP whatever the processing option: the split / non-split choice is ignored, and the valuation type of a split-valuated material comes from the target plant (batch or ZPTP_301_VALTYPE), not from the input file (see 3.4).
 
-**Stock back from 8Q01 to 8P01 (v1.39).** The plants are parameters: with source plant 8Q01 and target plant 8P01, option 2 moves the stock of materials not split-valuated in 8P01, with or without a file (P_NOFIL). The 301 carries no valuation type on either side. ZPTP_SLOC_MAP needs entries for the pair 8Q01 → 8P01. A batch that already exists in 8P01 is used as it is; its deletion flag is not checked.
+**Stock back from 8Q01 to 8P01 (v1.39, Backward mode v1.41).** The plants are parameters: with source plant 8Q01 and target plant 8P01, option 2 moves the stock of materials not split-valuated in 8P01, with or without a file (P_NOFIL). The 301 carries no valuation type on either side. ZPTP_SLOC_MAP needs entries for the pair 8Q01 → 8P01. A batch that already exists in 8P01 is used as it is; its deletion flag is not checked.
 
 The rest of this section describes option 1. Option 2 builds its lines from SAP stock, then processes them with the same steps from 2.2 onwards (without checks 3 and 4).
 
@@ -72,11 +72,11 @@ flowchart TD
     A2 -- "line not in 8P01" --> XA2[X · 061]
     A2 --> B[Read the stock of 8P01 for the stock type, per storage location]
     B --> FQ["Force quantities to the 8P01 stock<br/>(P_FQTY)"]
-    FQ --> C["SAP stock missing from the file<br/>(Full mode, option 1, not with P_FONLY)"]
+    FQ --> C["SAP stock missing from the file<br/>(option 1, not with P_FONLY)"]
     C --> D{Quantity equal to zero?}
     D -- no --> E{Stock of the type available in 8P01?}
-    E -- yes --> F{"Valuation segment exists in 8Q01?<br/>(Full mode only)"}
-    F -- yes --> G{"File total = SAP stock?<br/>(Full mode only)"}
+    E -- yes --> F{"Valuation segment exists in 8Q01?<br/>(unless P_NOVT)"}
+    F -- yes --> G{"File total = SAP stock?<br/>(unless P_NOQTY)"}
     G -- yes --> H[Allocation over the issuing storage locations]
     H --> M{Mapping in ZPTP_SLOC_MAP?}
     M -- yes --> I{Mapped storage locations exist in 8Q01?}
@@ -108,7 +108,7 @@ In Online mode (see 2.4) the preparation runs in the same way, then the flow sto
 6. **SAP stock reading.** Stock of the type transferred in the source plant, per storage location (MCHB for batch-managed materials, MARD for the others). A material is batch-managed when MARC-XCHPF of the plant or MARA-XCHPF is set. Type 3: the quantity held by open stock-relevant inspection lots (QALS-LMENGEZUB) is left out and logged (055).
 7. **Error reprocessing (P_REPRC).** Only the lines in error in the previous sequence of the RUN_ID are kept (see 6.1).
 8. **Forced quantity (v1.12, P_FQTY).** The quantity of each line is replaced by the whole stock of its material + batch (see 3.2).
-9. **SAP stock missing from the file (v1.6).** A material + batch with stock of the type moved in the source plant and no line in the file is added as a line of its own, with the SAP stock, and posted with warning 010. Valuation type (v1.38) of a batch: the valuation type of the batch in the target plant when it has one; none when the material is not split-valuated there; otherwise the active ZPTP_301_VALTYPE entry for the target plant, the material type and the fiscal year of the batch's first posting date in the source plant (MATDOC, reversal movements and the movements they reversed left out), else the fiscal year of the posting date. Several active entries for a fiscal year (064) or no entry (058): error, batch not created, not posted. Non-batch material: the valuation type the file gives for the material when unique, else the first valuation type of the material in the target plant, none when not split-valuated; split-valuated with no valuation type found: error 010, not posted. Stock of another type only (nothing to move): status X (011). Full Validation mode and option 1 only; skipped on an error-reprocessing run and with P_FONLY.
+9. **SAP stock missing from the file (v1.6).** A material + batch with stock of the type moved in the source plant and no line in the file is added as a line of its own, with the SAP stock, and posted with warning 010. Valuation type (v1.38) of a batch: the valuation type of the batch in the target plant when it has one; none when the material is not split-valuated there; otherwise the active ZPTP_301_VALTYPE entry for the target plant, the material type and the fiscal year of the batch's first posting date in the source plant (MATDOC, reversal movements and the movements they reversed left out), else the fiscal year of the posting date. Several active entries for a fiscal year (064) or no entry (058): error, batch not created, not posted. Non-batch material: the valuation type the file gives for the material when unique, else the first valuation type of the material in the target plant, none when not split-valuated; split-valuated with no valuation type found: error 010, not posted. Stock of another type only (nothing to move): status X (011). Option 1 only; skipped on an error-reprocessing run and with P_FONLY (until v1.39 also in Direct Transfer mode).
 10. **Maximum number of materials (v1.4, P_MAXMT).** Only the first materials of the run are processed (file order; option 2: stock order). With a given RUN_ID, the lines already posted under it are skipped first, so that the next run takes the next materials. One W row (056) gives the numbers.
 11. **Already transferred (v1.8).** A line whose material + batch was already posted for real (301, status S) between the same plants in an earlier run is still processed, with warning 057 giving the earlier RUN_ID and document.
 
@@ -116,8 +116,8 @@ In Online mode (see 2.4) the preparation runs in the same way, then the flow sto
 
 1. **Zero quantity**: status Z, no movement (with P_ZBAT: batch created, see 3.3).
 2. **Stock available**: no stock of the type moved for the material/batch in the source plant gives status E (006).
-3. **Valuation segment** (Full mode only): the file's valuation type must exist in the target plant (MBEW), otherwise E (003).
-4. **Quantity** (Full mode only, unless P_NOQTY): the file total per material + batch must equal the SAP stock of the type moved, to three decimals, otherwise E (004).
+3. **Valuation segment** (unless P_NOVT): the file's valuation type must exist in the target plant (MBEW), otherwise E (003).
+4. **Quantity** (unless P_NOQTY): the file total per material + batch must equal the SAP stock of the type moved, to three decimals, otherwise E (004).
 5. **Storage location allocation**: the quantity is taken from the storage locations holding the stock, largest first. If the remaining stock does not cover the line, E (005); no partial issue is made.
 6. **Receiving storage locations**: each issuing storage location is mapped to a receiving storage location through table ZPTP_SLOC_MAP (source plant + storage location → target plant + storage location). No entry: E (024). Mapped storage location missing in the target plant (T001L): E (023).
 7. **Batch creation** (batch-managed materials): if the batch does not exist in the target plant, it is created with the attributes of the source batch and the target valuation type. A batch that already exists with another valuation type blocks the line (019). In simulation, the batch is not created.
@@ -125,14 +125,17 @@ In Online mode (see 2.4) the preparation runs in the same way, then the flow sto
 
 Checks 5 and 6 run before batch creation, so no batch is created for a line that cannot be posted. The 301 carries the valuation type only when the material is split-valuated in the target plant.
 
-### 2.3 Validation modes
+### 2.3 Deactivating checks (v1.40)
 
-| Mode | Parameter | Checks 3 and 4, SAP stock missing from the file | Use |
-| --- | --- | --- | --- |
-| Full Validation | P_FULL (default) | run | standard case: only fully valid lines are transferred |
-| Direct Transfer | P_DIR | skipped | materials whose split valuation is not yet active in the target plant |
+Every check runs by default. Each of the checkboxes below switches off one of them (option 1, stock types 1 to 3):
 
-In both modes, the line checks, the stock check, the allocation, the storage location checks and batch creation apply. Option 2 and project stock always run their own checks: P_FULL / P_DIR do not apply to them.
+| Checkbox | Effect | Use |
+| --- | --- | --- |
+| P_NOVT — Deactivate val. type check | Check 3 skipped (003), also for zero-stock batches. A material not split-valuated in the target plant is posted without valuation type | materials whose split valuation is not yet active in the target plant, or a target plant without split valuation |
+| P_NOQTY — Deactivate qty check vs file | Check 4 skipped (004) | stock moved slightly since the extract |
+| P_FONLY — Only file items in src plant | No line added for SAP stock missing from the file; file lines not in the source plant left out (X, 061) | the file is the complete, agreed scope |
+
+Until v1.39 the radio buttons Full Validation (P_FULL) / Direct Transfer (P_DIR) switched the first three effects together; the former Direct mode is P_NOVT + P_NOQTY + P_FONLY. The log field RUN_MODE keeps its values: F = all checks, D = valuation type check deactivated (P_NOVT). The line checks, the stock check, the allocation, the storage location checks and batch creation always apply. Option 2 and project stock always run their own checks: P_NOVT does not apply to them.
 
 ### 2.4 Execution modes: Background and Online (v1.13)
 
@@ -157,7 +160,16 @@ In simulation (P_TEST checked, the default, Background mode), the program runs e
 
 ## 3. Selection screen
 
-The blocks appear in this order: Execution mode, Run control (with the sub-blocks Input file and Maintenance), Processing option, Stock type transferred, Organizational data. Each parameter is labelled *label (technical name)*. Consistency checks run only on execution (F8, background job, print), not on every change on the screen. When the deletion option P_DEL is checked, only the RUN_ID is checked.
+The blocks appear in this order: Direction (v1.41), Execution mode, Run control (with the sub-blocks Input file and Maintenance), Processing option, Stock type transferred, Organizational data. Each parameter is labelled *label (technical name)*. Consistency checks run only on execution (F8, background job, print), not on every change on the screen. When the deletion option P_DEL is checked, only the RUN_ID is checked.
+
+### 3.0 Block "Direction" (v1.41)
+
+| Parameter | Label | Mandatory | Default | Meaning and behaviour |
+| --- | --- | --- | --- | --- |
+| P_FWD | Transfer mode | exclusive choice | checked | The migration 8P01 → 8Q01, exactly as before. Clicking it restores source plant 8P01, target plant 8Q01, option 1 and a file (No input file unticked). |
+| P_BWD | Backward mode | exclusive choice | — | Stock back from 8Q01 to 8P01. Clicking it proposes source plant 8Q01 and target plant 8P01 (they stay editable), and sets option 2 (Non split valuation materials) with No input file. Both stay display-only while Backward mode is selected, as do P_NOVT, P_NOQTY, P_FONLY and P_FQTY (cleared: option 1 only, ignored by option 2), and the rules of P_NOFIL apply (Material, Batch or Material type required). A variant or a job scheduled directly holding Backward mode with option 1 or with a file is refused. Works for stock types 1 to 3 and project stock. The list header and the run-parameter row (054) show BACKWARD. |
+
+The proposals are set only when one of the two buttons is clicked. A variant keeps the values it was saved with.
 
 ### 3.1 Block "Execution mode" (v1.15)
 
@@ -173,8 +185,7 @@ The blocks appear in this order: Execution mode, Run control (with the sub-block
 
 | Parameter | Label | Mandatory | Default | Meaning and behaviour |
 | --- | --- | --- | --- | --- |
-| P_FULL | Full validation | exclusive choice | checked | Standard mode: all checks apply (see 2.3). |
-| P_DIR | Direct transfer | exclusive choice | — | Skips the valuation segment check, the quantity check and the "SAP stock missing from the file" step (see 2.3). |
+| P_NOVT | Deactivate val. type check | no | unchecked | Option 1, stock types 1 to 3 (v1.40, replaces P_FULL / P_DIR). Skips the valuation segment check (003), also for zero-stock batches; a material not split-valuated in the target plant is posted without valuation type. Log field RUN_MODE = D (see 2.3). |
 | P_NOQTY | Deactivate qty check vs file | no | unchecked | Skips the quantity check (004). The other checks, the allocation and the reconciliation stay active. |
 | P_NOFNM | Deactivate file name check | no | unchecked | Skips the file name check (see 2.1). |
 | P_FQTY | Force qty to source stock | no | unchecked | Option 1, stock types 1 to 3: each file line is transferred with the whole stock of its material + batch in the source plant for the stock type chosen, instead of the file quantity. Several lines for one material + batch: the first line with a quantity takes the stock, the others 0. No stock: status Z. File Qty keeps the file value; a changed line carries warning 060. The quantity check then passes; all other checks still run. Ignored by option 2 and project stock, which always move the whole stock. |
@@ -234,7 +245,7 @@ To migrate every stock type, run once per type, with a file built by the utility
 - ZPTP_301_VALTYPE (v1.38): active entry for the target plant and the material type, for the fiscal year of the batch's first posting date in the source plant (MATDOC, reversals left out), else the fiscal year of the posting date. Several active entries: 064, no entry: 058, both status E. Until v1.37: fiscal year of the posting date only, generic entries.
 - A line that cannot be transferred is logged with status W and skipped; the next one is processed.
 - **SAP drives the run, for split-valuated and non-split materials alike.** P_SPLIT / P_NONSPL are ignored: both give the same result. No input file is read, so the valuation type of a split-valuated material is never taken from a file, even when a file of option 1 lists the same batch; it always comes from the batch in the target plant or from ZPTP_301_VALTYPE.
-- P_FILE, the file name check, P_FULL / P_DIR, P_NOQTY, P_FQTY, P_FONLY and P_ZBAT do not apply.
+- P_FILE, the file name check, P_NOVT, P_NOQTY, P_FQTY, P_FONLY and P_ZBAT do not apply.
 
 ### 3.5 Block "Organizational data"
 
@@ -326,7 +337,7 @@ MATNR;CHARG;BWTAR;QUANTITY;UOM
 
 ### 4.5 Quantity check
 
-In Full Validation mode, the sum of the file quantities for a given material + batch must equal the SAP stock of the type moved in the source plant, across all storage locations, to three decimals. The file must therefore cover the full stock of each material/batch, split across its valuation types. P_NOQTY turns the check off; with P_FQTY it always passes.
+Unless P_NOQTY is ticked, the sum of the file quantities for a given material + batch must equal the SAP stock of the type moved in the source plant, across all storage locations, to three decimals. The file must therefore cover the full stock of each material/batch, split across its valuation types. P_NOQTY turns the check off; with P_FQTY it always passes.
 
 ## 5. Results
 

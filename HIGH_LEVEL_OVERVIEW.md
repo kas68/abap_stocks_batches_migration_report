@@ -71,8 +71,7 @@ The program posts the stock to the target plant while keeping the batch and valu
 ### 7. Runs in validation, simulation, and restart modes
 The design includes multiple operational modes:
 
-- Full validation mode: performs the full set of checks.
-- Direct transfer mode: skips the valuation-segment check, the quantity reconciliation and the search for SAP stock missing from the file, for materials whose split valuation is not yet active in the target plant; the movement then carries a valuation type only if the material is already split-valuated there.
+- Full checks by default. Each one can be switched off on its own when agreed: the valuation-type check (for materials whose split valuation is not yet active in the target plant; the movement then carries a valuation type only if the material is already split-valuated there), the quantity reconciliation and the file name check. "Only file items" stops the search for SAP stock missing from the file. Until v1.39 a single Direct transfer mode switched the first three off together.
 - Simulation mode: SAP checks each movement in test mode and rolls it back; no stock is moved and no batch is created.
 - Restart by RUN_ID: allows a partial rerun or reprocessing of failed lines.
 

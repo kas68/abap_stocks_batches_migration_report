@@ -5,7 +5,7 @@ HBM – Split Valuation migration: ABAP report **`ZPTP_SPLIT_VAL_MIG`**.
 Transfers unrestricted stock (batch-managed and non-batch materials) from plant **8P01** to the
 new split-valuated plant **8Q01** with movement type **301**, driven by the HBM Valuation Type
 Input File. Each item's receiving storage location comes from the mapping table
-`ZPTP_SLOC_MAP`. The program runs full validation,
+`ZPTP_SLOC_MAP`. The program runs full validation (each check can be deactivated when agreed),
 creates the target batches, has a simulation mode (BAPI `TESTRUN`), restart by `RUN_ID`, and
 logs every record in `ZPTP_MOV_EXEC` (batch extensions in `ZPTP_BATCH_EXT`).
 

@@ -31,6 +31,9 @@ Data element ZDELOT_RUN_SEQ  Domain NUMC3      Restart sequence (001,002,...)
 Data element ZDELOT_RUN_MODE Domain ZLOT_RUN_MODE (CHAR1)
    Fixed values: F = Full Validation Mode
                  D = Direct Transfer Mode
+   ZPTP_SPLIT_VAL_MIG v1.40 (no DDIC change): F = all checks, D = valuation
+   type check deactivated (P_NOVT). The former Direct mode was P_NOVT +
+   P_NOQTY + P_FONLY; rows of earlier runs keep the old meaning.
 Data element ZDELOT_STATUS   Domain ZLOT_STATUS (CHAR1)
    Fixed values: S = Success / posted
                  E = Error / blocked / excluded

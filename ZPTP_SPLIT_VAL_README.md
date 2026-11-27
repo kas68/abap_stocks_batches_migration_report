@@ -210,6 +210,39 @@ This repository holds the code only; version history is kept in git (the former
 - New ALV columns *Mat. type* (after Material) and *Price ctrl <source plant>* (after the split
   valuation column). The existing split-valuation column is now headed *Split val. <target plant>*.
 
+## What changed in v1.41 (Direction block: Transfer mode / Backward mode)
+- New block B9 *Direction*, first on the screen: radio buttons `P_FWD` *Transfer mode* (default) and `P_BWD`
+  *Backward mode*, `USER-COMMAND dir`. In the code the choice is called the direction, to keep it apart from
+  the stock type (`GV_XFER`, "transfer mode 1–4").
+- `F_DIRECTION_SWITCH` (PAI, `AT SELECTION-SCREEN`, only for `SY-UCOMM = 'DIR'`): Backward → `P_WSRC` 8Q01,
+  `P_WDST` 8P01, `P_NONSPL` + `P_NOFIL`; Transfer → 8P01 / 8Q01, `P_SPLIT`, `P_NOFIL` blank. Constants
+  `GC_WERKS_OLD` / `GC_WERKS_NEW`. The plants stay editable.
+- `AT SELECTION-SCREEN OUTPUT`: `P_SPLIT`, `P_NONSPL`, `P_NOFIL` display-only in Backward mode, and also
+  `P_NOVT`, `P_NOQTY`, `P_FONLY`, `P_FQTY` (option 1 only, ignored by option 2), which `F_DIRECTION_SWITCH`
+  clears.
+- `F_CHECK_DIRECTION` (from `F_CHECK_SCREEN` and `START-OF-SELECTION`): Backward mode without option 2 +
+  No input file → error (variant, job scheduled directly).
+- List header line "Backward mode: stock back from plant … to plant …" and prefix BACKWARD in the
+  run-parameter row (054). Transfer mode output unchanged.
+- Transfer mode runs exactly as before: no proposal is applied unless the button is clicked.
+- SE38 → Text elements: text symbol `B09` *Direction*; selection texts `P_FWD` *Transfer mode*, `P_BWD`
+  *Backward mode*.
+
+## What changed in v1.40 (valuation type check instead of Full / Direct mode)
+- Radio buttons `P_FULL` / `P_DIR` (block B3) removed, replaced by the checkbox `P_NOVT` *Deactivate val.
+  type check* (option 1, transfer modes 1–3). It skips check 3.3 (003) in `F_PROCESS_LINE` and in
+  `F_ZERO_BATCH` (parameter `IV_VTCHK`, was `IV_FULL`); a material not split-valuated in the target plant
+  is then posted without valuation type.
+- The other two effects of the former Direct mode now come only from their own checkboxes: the quantity
+  check 3.5 runs unless `P_NOQTY`; `F_CHECK_SAP_NOT_IN_FILE` runs unless `P_FONLY` or a reprocess run (its
+  Direct-mode `RETURN` is removed). Former Direct = `P_NOVT` + `P_NOQTY` + `P_FONLY`.
+- `GV_RUN_MODE` / log field `RUN_MODE`: D when `P_NOVT` applies, F otherwise (no DDIC change; earlier rows
+  keep the old meaning). List header and run-parameter row (054): "valuation type check ON / OFF" instead
+  of FULL / DIRECT.
+- Variants and scheduled jobs with Direct mode: re-create them with the checkboxes. A variant that still
+  holds `P_DIR` loads without it and runs with every check.
+- SE38 → Text elements → Selection texts: delete `P_FULL`, `P_DIR`; add `P_NOVT` *Deactivate val. type check*.
+
 ## What changed in v1.39 (No input file, stock back from 8Q01 to 8P01)
 - New checkbox `P_NOFIL` *No input file* in block B5, under option 2 (`USER-COMMAND nof`). Option 2 then
   reads no file (`F_PREPARE_NONSPLIT` skips `F_READ_INPUT` and the "No usable line" stop) and excludes
